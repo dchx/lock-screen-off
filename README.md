@@ -3,7 +3,7 @@
 What we want (on Windows 11):
 
 1. While the system is unlocked, the display never turns off.
-2. One minute after the system is locked, the display turns off.
+2. One minute after the system is locked, the display turns off (the delay is configurable).
 
 Windows settings cannot express this. All they offer is either "never turn off the display" or "turn it off after x minutes of inactivity", and that inactivity timer does not care whether the system is locked. That is why this script exists.
 
@@ -24,10 +24,11 @@ On Windows 11:
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass  # only needed if you hit a permission error
 cd ".../lock-screen-off"                     # cd into the script directory
-.\lockoff_start.ps1
+.\lockoff_start.ps1                          # default: turn the display off after 60 seconds
+.\lockoff_start.ps1 -DelaySeconds 120        # optional: turn it off after 120 seconds
 ```
 
-Running the installer again is safe: the tasks are recreated with `/F`, so a second run simply replaces the old configuration.
+`-DelaySeconds` accepts an integer from 1 to 3600 seconds; omit it to keep the 60-second default. Running the installer again is safe: the tasks are recreated with `/F`, so a second run simply replaces the old configuration.
 
 ## Uninstallation
 
@@ -67,13 +68,13 @@ Four pieces, none of which keeps a process running:
    | `LockScreenDisplay-Cancel` | Security event 4801 | `OnUnlock.vbs` |
 
 3. **Power settings.** `monitor-timeout-ac` and `monitor-timeout-dc` are set to `0` (never), so Windows itself no longer turns the display off while you are working.
-4. **The payload.** On 4800, `OnLock.ps1` writes a random token to `pending.txt`, sleeps 60 seconds, then turns the display off only if the token in that file is still its own. On 4801, `OnUnlock.ps1` deletes the file, which invalidates any countdown in progress. Turning the display off is a single broadcast of `WM_SYSCOMMAND` / `SC_MONITORPOWER` with `lParam = 2`.
+4. **The payload.** On 4800, `OnLock.ps1` writes a random token to `pending.txt`, sleeps `$DelaySeconds` seconds (60 by default), then turns the display off only if the token in that file is still its own. On 4801, `OnUnlock.ps1` deletes the file, which invalidates any countdown in progress. Turning the display off is a single broadcast of `WM_SYSCOMMAND` / `SC_MONITORPOWER` with `lParam = 2`.
 
 Everything is generated at install time into `%LOCALAPPDATA%\LockScreenDisplay`:
 
 | File | Role |
 | --- | --- |
-| `OnLock.ps1` | 60-second countdown, token check, display off |
+| `OnLock.ps1` | countdown of `$DelaySeconds` seconds (default 60), token check, display off |
 | `OnUnlock.ps1` | deletes the marker file, cancelling the countdown |
 | `OnLock.vbs`, `OnUnlock.vbs` | silent launchers used as the task actions |
 | `pending.txt` | marker; exists only while a countdown is pending |
@@ -84,11 +85,17 @@ Everything is generated at install time into `%LOCALAPPDATA%\LockScreenDisplay`:
 
 ## Changing the delay
 
-The 60 seconds are hardcoded in `lockoff_start.ps1` (`Start-Sleep -Seconds 60`). Edit that line and run the installer again: the copies under `%LOCALAPPDATA%` are regenerated on every run, so editing them directly has no lasting effect.
+Pass `-DelaySeconds <n>` at install time, in seconds (allowed range: 1–3600). If omitted, the default is 60:
+
+```powershell
+.\lockoff_start.ps1 -DelaySeconds 120
+```
+
+The value is baked into the generated `OnLock.ps1` when the installer runs. Re-run the installer to change it: the copies under `%LOCALAPPDATA%` are regenerated on every run, so editing them directly has no lasting effect.
 
 ## Notes and limitations
 
-- The countdown starts when the workstation is locked. Unlocking inside those 60 seconds cancels it, and locking again starts a fresh countdown.
+- The countdown starts when the workstation is locked. Unlocking inside the configured window cancels it, and locking again starts a fresh countdown.
 - The tasks belong to the account that ran the installer and only fire while that account is logged on. Other users on the same machine are unaffected.
 - `SC_MONITORPOWER` is a request to the display driver. Internal panels and most external monitors honour it, but some displays only enter standby or ignore it.
 - Enabling that audit subcategory adds 4800/4801 records to the Security log, which is a small but non-zero amount of noise.

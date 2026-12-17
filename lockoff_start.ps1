@@ -1,5 +1,12 @@
 #Requires -RunAsAdministrator
 
+param(
+    # Seconds to wait after locking before turning the display off; defaults to 60.
+    [Parameter()]
+    [ValidateRange(1, 3600)]
+    [int]$DelaySeconds = 60
+)
+
 $ErrorActionPreference = "Stop"
 
 $dir = "$env:LOCALAPPDATA\LockScreenDisplay"
@@ -11,15 +18,15 @@ $lockLauncher = Join-Path $dir "OnLock.vbs"
 $unlockLauncher = Join-Path $dir "OnUnlock.vbs"
 $marker = Join-Path $dir "pending.txt"
 
-# Wait 60 seconds after locking; cancel if unlocked during the wait
-@'
+# Wait $DelaySeconds after locking; cancel if unlocked during the wait
+$lockScriptContent = @'
 $ErrorActionPreference = "SilentlyContinue"
 
 $marker = Join-Path $env:LOCALAPPDATA "LockScreenDisplay\pending.txt"
 $token = [guid]::NewGuid().ToString()
 
 Set-Content -Path $marker -Value $token -Force
-Start-Sleep -Seconds 60
+Start-Sleep -Seconds __DELAY__
 
 if ((Test-Path $marker) -and ((Get-Content $marker -Raw).Trim() -eq $token)) {
     Add-Type -TypeDefinition @"
@@ -41,7 +48,8 @@ public class DisplayControl {
         [IntPtr]2
     ) | Out-Null
 }
-'@ | Set-Content -Path $lockScript -Encoding UTF8
+'@
+$lockScriptContent.Replace('__DELAY__', $DelaySeconds) | Set-Content -Path $lockScript -Encoding UTF8
 
 # On unlock, delete the marker so any pending lock task is invalidated
 @'
@@ -115,5 +123,5 @@ if ($LASTEXITCODE -ne 0) {
 
 Write-Host ""
 Write-Host "Configuration complete!" -ForegroundColor Green
-Write-Host "The display turns off 60 seconds after locking; unlocking cancels the pending action."
+Write-Host "The display turns off $DelaySeconds seconds after locking; unlocking cancels the pending action."
 Write-Host "The display will not turn off automatically during normal use."
