@@ -68,13 +68,13 @@ Four pieces, none of which keeps a process running:
    | `LockScreenDisplay-Cancel` | Security event 4801 | `OnUnlock.vbs` |
 
 3. **Power settings.** `monitor-timeout-ac` and `monitor-timeout-dc` are set to `0` (never), so Windows itself no longer turns the display off while you are working.
-4. **The payload.** On 4800, `OnLock.ps1` writes a random token to `pending.txt`, sleeps `$DelaySeconds` seconds (60 by default), then turns the display off only if the token in that file is still its own. On 4801, `OnUnlock.ps1` deletes the file, which invalidates any countdown in progress. Turning the display off is a single broadcast of `WM_SYSCOMMAND` / `SC_MONITORPOWER` with `lParam = 2`.
+4. **The payload.** On 4800, `OnLock.ps1` writes a random token to `pending.txt`, sleeps `$DelaySeconds` seconds (60 by default), then turns the display off only if the token in that file is still its own **and** the lock screen (`LogonUI.exe`) is still present. The second check guards against a missed 4801 unlock event or a startup race: an already unlocked session must never power off the display. On 4801, `OnUnlock.ps1` deletes the file, which invalidates any countdown in progress. Turning the display off is a single broadcast of `WM_SYSCOMMAND` / `SC_MONITORPOWER` with `lParam = 2`.
 
 Everything is generated at install time into `%LOCALAPPDATA%\LockScreenDisplay`:
 
 | File | Role |
 | --- | --- |
-| `OnLock.ps1` | countdown of `$DelaySeconds` seconds (default 60), token check, display off |
+| `OnLock.ps1` | countdown of `$DelaySeconds` seconds (default 60), token check, lock-state check, display off |
 | `OnUnlock.ps1` | deletes the marker file, cancelling the countdown |
 | `OnLock.vbs`, `OnUnlock.vbs` | silent launchers used as the task actions |
 | `pending.txt` | marker; exists only while a countdown is pending |

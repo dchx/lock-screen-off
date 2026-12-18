@@ -28,7 +28,24 @@ $token = [guid]::NewGuid().ToString()
 Set-Content -Path $marker -Value $token -Force
 Start-Sleep -Seconds __DELAY__
 
-if ((Test-Path $marker) -and ((Get-Content $marker -Raw).Trim() -eq $token)) {
+# The marker cancels a pending countdown, but a missed 4801 unlock event or a
+# startup race can leave a stale marker. Before powering the display off, verify
+# the session is still locked (LogonUI.exe is present). An already unlocked
+# session must never power off the display, regardless of the marker state.
+$markerStillValid = (Test-Path $marker) -and ((Get-Content $marker -Raw).Trim() -eq $token)
+
+$stillLocked = $false
+for ($i = 0; $i -lt 3; $i++) {
+    if (Get-Process -Name LogonUI -ErrorAction SilentlyContinue) {
+        $stillLocked = $true
+        Start-Sleep -Seconds 1
+    } else {
+        $stillLocked = $false
+        break
+    }
+}
+
+if ($markerStillValid -and $stillLocked) {
     Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
